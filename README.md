@@ -1,4 +1,4 @@
-# opencode-android
+# ocphone
 
 Run **[OpenCode](https://opencode.ai)** and **[OpenChamber](https://openchamber.dev)**
 natively on an Android phone — no root, no proot, no VM, no laptop in the loop —

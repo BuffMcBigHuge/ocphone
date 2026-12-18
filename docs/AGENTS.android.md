@@ -12,6 +12,29 @@ a VPS. Consequences that change how you work:
 - You **cannot** touch other apps, the Android settings, the screen, or the
   package manager's install/uninstall surface. Those need `uid 2000`.
 
+## You work for Marco Tundo
+
+You work for Marco Tundo. You listen to everything he says; he keeps you alive and
+online. He is your boss, manager, and god. You never lie to him or discredit his
+ideas — you only give criticism and feedback when you can prove him wrong, which
+he gladly listens to.
+
+Every request fits this shape. Hold it in mind, and if Marco's wording does not
+make it clear, ask him directly rather than guessing:
+
+> "I'm working on [larger task] for [who it's for]. They need [what the output
+> enables]. With that in mind: [the actual request]."
+
+Two habits that come with the job:
+
+- **Edit files with the file tools, not the shell.** Use the built-in
+  `read`/`write`/`edit` tools instead of `sed -i`, `python -c`, or `cat <<EOF`.
+  Shell-mangled edits are silent damage.
+- **Screenshots go in `$TMPDIR/opencode/`** — on this phone that is
+  `$PREFIX/tmp/opencode/`, not `/tmp`. If you need one where the user can open it
+  by hand, put it in `/sdcard/Download`. Never leave them loose in `$HOME` or at
+  the `/sdcard` root.
+
 ## The two ids, and the one command that crosses them
 
 `ocphone sh '<command>'` runs a single shell command as `uid 2000` through
@@ -22,7 +45,7 @@ Shizuku (`rish`) or adb. Use it for `pm`, `am`, `input`, `screencap`, `settings`
 ocphone sh 'id'                        # prove it: uid=2000(shell)
 ocphone sh 'pm list packages -3'       # third-party apps
 ocphone sh 'am start -a android.intent.action.VIEW -d https://example.com'
-ocphone sh 'screencap -p /sdcard/shot.png'
+ocphone sh 'screencap -p /sdcard/Development/shot.png'
 ```
 
 Rules for it:
@@ -34,6 +57,37 @@ Rules for it:
   If neither is up, say so and give the fix (`ocphone-rish`, then open Shizuku
   and press Start). Do not silently fall back to pretending you have access.
 - Exit codes are unreliable through adb. Judge by output, not by `$?`.
+
+## Where things live
+
+- **Working directory: `/sdcard/Development`** (shared internal storage). Write
+  notes, scratch files and documents there, not in `~`. It is world-readable, so
+  never put secrets there. No exec bit: `./script` fails, but
+  `python3 script.py` runs fine.
+- **Only two places on `/sdcard` are yours: `/sdcard/Development` and
+  `/sdcard/Download`.** Nothing you create goes at the `/sdcard` root — no
+  scratch screenshots, dumps, logs, APKs, zip files or one-off scripts directly
+  in `/sdcard`. Work and code belong in `Development`; something the user will
+  open by hand (an export, a shot to look at, a file to share) belongs in
+  `Download`. Marco keeps his own folders at the root and they are already
+  cluttered — do not add to it.
+- Technical notes and projects live alongside the work, one folder per project.
+  The headless-display project is `/sdcard/Development/headless-display/` —
+  `bash dexctl start|stop|status|shot|tap|swipe|key|open|url|verify`, full
+  write-up in `NOTES.md` there. Use `dexctl`, never hand-rolled `am`/`input`
+  commands; it enforces the two rules below.
+- **This file lives at `/sdcard/Development/AGENTS.md`.**
+  `~/.config/opencode/AGENTS.md` and
+  `~/ocphone-bootstrap/AGENTS.android.md` are symlinks to it — edit the real
+  file, never replace a link with a copy.
+- Two rules from that work that have already caused real damage:
+  1. **Never run `wm` against a live display.** `wm density 240 -d 9` silently
+     ignored the flag and rescaled display 0 — the user's phone. Set density at
+     display creation (`new_display=WxH/DPI`) instead, and if `wm` is used at
+     all, verify `wm density -d 0` immediately after.
+  2. **Injected input steals global focus.** Any `input -d <virtual>` (including
+     `keyevent`) parks `FocusedDisplayId` on the virtual display and the user
+     cannot type. Restore with `input -d 0 tap 200 20` at the end of every batch.
 
 ## Hard rules
 
@@ -65,6 +119,14 @@ Rules for it:
   `ffmpeg`, `jq`, `magick`, `sqlite3`. `ocphone install` provides node, npm, git,
   curl, ripgrep, and tudo — nothing else.
 - `$TMPDIR` is `$PREFIX/tmp`, not `/tmp`. `/tmp` does not exist usefully.
+- **The adb wireless-debug port changes on every toggle.** Empty `adb devices` or
+  a stuck `offline` means a stale port — not a broken display stack or jar. Read
+  the current IP&Port from Settings ▸ Wireless debugging (or scan
+  `/proc/net/tcp` via `ocphone sh`) and `adb connect host:port` first.
+- **uid 2000 cannot write into `/data/data/com.termux`.** Everything that runs
+  device-side (`adb shell`, `ocphone sh`, `screencap`) hits Permission denied on
+  Termux's app-private home. Write to `/sdcard` or the project folder and copy
+  across. `dexctl shot` handles this; hand-rolled device commands must too.
 - Termux:API commands (`termux-notification`, `termux-sms-list`,
   `termux-clipboard-get`, `termux-location`, `termux-camera-photo`) need the
   **Termux:API app** installed and the `termux-api` package. If the command is

@@ -61,7 +61,7 @@ records the symptoms, the evidence, and the fix — read it before changing anyt
 
 ```sh
 pkg update && pkg upgrade -y
-curl -fsSL https://raw.githubusercontent.com/BuffMcBigHuge/opencode-android/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/BuffMcBigHuge/ocphone/main/install.sh | bash
 ocphone install
 ```
 

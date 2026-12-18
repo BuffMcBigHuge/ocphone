@@ -1,13 +1,13 @@
 #!/data/data/com.termux/files/usr/bin/bash
 # install.sh — fetch the ocphone toolchain into Termux's PATH.
 #
-#   curl -fsSL https://raw.githubusercontent.com/BuffMcBigHuge/opencode-android/main/install.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/BuffMcBigHuge/ocphone/main/install.sh | bash
 #
 # or, to read it first:
 #   curl -fsSLO .../install.sh && less install.sh && bash install.sh
 set -euo pipefail
 
-REPO="${OCPHONE_REPO:-BuffMcBigHuge/opencode-android}"
+REPO="${OCPHONE_REPO:-BuffMcBigHuge/ocphone}"
 BRANCH="${OCPHONE_BRANCH:-main}"
 BASE="https://raw.githubusercontent.com/$REPO/$BRANCH"
 

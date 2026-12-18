@@ -13,7 +13,7 @@
 # The OpenChamber app connects to http://127.0.0.1:3000
 # OpenChamber talks to opencode at http://127.0.0.1:4096
 
-OCPHONE_VER=19
+OCPHONE_VER=20
 set -uo pipefail
 
 OC_PORT="${OC_PORT:-4096}"
@@ -452,7 +452,7 @@ print_connect() {
 cmd_update() {
   need_termux
   command -v curl >/dev/null 2>&1 || die "curl missing"
-  local repo="${OCPHONE_REPO:-BuffMcBigHuge/opencode-android}"
+  local repo="${OCPHONE_REPO:-BuffMcBigHuge/ocphone}"
   local base="https://raw.githubusercontent.com/$repo/main/bin"
   local tmp="$CONF/ocphone.new"
   mkdir -p "$CONF"
@@ -489,7 +489,7 @@ cmd_update() {
 # A file we did not write is backed up, never silently replaced.
 cmd_agents() {
   need_termux
-  local repo="${OCPHONE_REPO:-BuffMcBigHuge/opencode-android}"
+  local repo="${OCPHONE_REPO:-BuffMcBigHuge/ocphone}"
   local url="${OCPHONE_AGENTS_URL:-https://raw.githubusercontent.com/$repo/main/docs/AGENTS.android.md}"
   local dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
   local dst="$dir/AGENTS.md"

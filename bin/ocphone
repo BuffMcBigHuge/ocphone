@@ -13,12 +13,12 @@
 # The OpenChamber app connects to http://127.0.0.1:3000
 # OpenChamber talks to opencode at http://127.0.0.1:4096
 
-OCPHONE_VER=18
+OCPHONE_VER=19
 set -uo pipefail
 
 OC_PORT="${OC_PORT:-4096}"
 OCH_PORT="${OCH_PORT:-3000}"
-OCH_VER="${OCH_VER:-2.9.0}"
+OCH_VER="${OCH_VER:-2.10.2}"
 
 CONF="$HOME/.config/ocphone"
 LOGS="$CONF/logs"
@@ -246,9 +246,18 @@ install_openchamber() {
     return
   fi
   info "installing @openchamber/web@$OCH_VER — node-pty and the speech models have no"
-  info "  android-arm64 builds, so their postinstalls are skipped on purpose. Terminal and"
-  info "  dictation stay broken; chat, git, files and diffs work because they load lazily."
-  if ! npm install -g --ignore-scripts --force "@openchamber/web@$OCH_VER" \
+  info "  android-arm64 builds, so their postinstalls are skipped on purpose. Terminal stays"
+  info "  broken; chat, git, files and diffs work because they load lazily. Local dictation"
+  info "  is restored after this by ocphone-sherpa."
+  local npm_flags=(--ignore-scripts --force)
+  # npm 12 blocks tarballs from "remote" URLs by default (EALLOWREMOTE) — even
+  # the registry tarball. Older npm does not know the flag; only pass it then.
+  local npm_major=0
+  npm_major="$(npm --version 2>/dev/null | cut -d. -f1)"
+  if [ "${npm_major:-0}" -ge 12 ] 2>/dev/null; then
+    npm_flags+=(--allow-remote=all)
+  fi
+  if ! npm install -g "${npm_flags[@]}" "@openchamber/web@$OCH_VER" \
         >"$LOGS/install-openchamber.log" 2>&1; then
     tail -n 25 "$LOGS/install-openchamber.log"
     die "npm install failed — full log: $LOGS/install-openchamber.log"
@@ -460,7 +469,7 @@ cmd_update() {
   # These move with it. ocphone-doctor especially: it is the thing that names a
   # failure, so a stale copy misdiagnoses the version that replaced it.
   local pair src name bad=0
-  for pair in doctor:ocphone-doctor repair-termux:ocphone-repair rish-setup:ocphone-rish; do
+  for pair in doctor:ocphone-doctor repair-termux:ocphone-repair rish-setup:ocphone-rish sherpa-setup:ocphone-sherpa; do
     src="${pair%%:*}"; name="${pair##*:}"
     if curl -fsSL "$base/$src" -o "$tmp" 2>/dev/null; then
       install -m 700 "$tmp" "$PREFIX/bin/$name" || { warn "could not write $name"; bad=1; }
@@ -470,7 +479,7 @@ cmd_update() {
     fi
     rm -f "$tmp"
   done
-  [ "$bad" = 0 ] && ok "doctor, repair and rish-setup refreshed"
+  [ "$bad" = 0 ] && ok "doctor, repair, rish-setup and sherpa-setup refreshed"
 
   info "run 'ocphone boot' if the boot hook format changed"
 }
@@ -615,6 +624,14 @@ cmd_install() {
   install_pkgs
   install_opencode
   install_openchamber
+  if command -v ocphone-sherpa >/dev/null 2>&1; then
+    info "building the Android sherpa-onnx addon for local dictation (optional)"
+    if ! ocphone-sherpa; then
+      warn "local dictation stays off — chat still works; retry later: ocphone-sherpa"
+    fi
+  else
+    warn "ocphone-sherpa not installed — rerun install.sh, then: ocphone-sherpa"
+  fi
   install_boot
   echo
   ok "install complete"

@@ -30,10 +30,13 @@ Three walls, in order, each hiding the next:
    native Zig library; Android's Bionic linker rejects both. This uses
    [bd-loser/opencode-bionic](https://github.com/bd-loser/opencode-bionic), a
    maintained native-bionic port.
-2. **OpenChamber won't install.** It depends on nine native modules with no
-   `android-arm64` builds. It still runs — those modules are behind lazy
-   `import()`, so installing with `--ignore-scripts` costs you the Terminal tab
-   and local dictation, nothing else. (The upstream issue was closed *not planned*.)
+2. **OpenChamber won't install out of the box.** It depends on nine native
+   modules with no `android-arm64` builds. Most are behind lazy `import()`, so
+   installing with `--ignore-scripts` keeps chat, git, files and diffs working at
+   the cost of the Terminal tab. Local dictation needs `sherpa-onnx-node`;
+   `ocphone-sherpa` compiles the matching bionic addon from upstream's official
+   Termux release — see [docs/SHERPA.md](docs/SHERPA.md). (OpenChamber's own
+   Android issue was closed *not planned*.)
 3. **Android kills long-running work**, and its boot/plugin context is a stripped
    environment where `#!/usr/bin/env` shebangs don't resolve at all.
 
@@ -65,6 +68,11 @@ ocphone install
 `ocphone install` is idempotent: it installs packages, fixes shebangs, writes the
 boot hook, and starts both servers. It ends by printing a URL and a generated
 password.
+
+It also runs `ocphone-sherpa` to build the Android `sherpa-onnx` addon for
+on-device dictation (installing `clang` if needed; a one-time compile of about a
+minute). That step is optional: if it fails, chat and the rest still work and you
+can retry with `ocphone-sherpa` later.
 
 <details>
 <summary>If <code>pkg upgrade</code> is broken with <code>cannot locate symbol SSL_…</code></summary>
@@ -220,6 +228,7 @@ ocphone boot        # rewrite the boot hook, sync to $PREFIX/bin
 ocphone lan [on|off] # bind 0.0.0.0 (laptop access) or loopback only
 ocphone update      # upgrade the scripts from this repo
 ocphone-doctor      # check everything, name every fix
+ocphone-sherpa      # build/install the Android sherpa-onnx addon (local dictation)
 ```
 
 ---
@@ -242,8 +251,10 @@ This agent has a shell on a device holding your provider keys and your messages.
 
 ## Limits
 
-- OpenChamber's **Terminal** tab and on-device **dictation** are dead on Android —
-  native modules with no build. Everything else works.
+- OpenChamber's **Terminal** tab is dead on Android — `node-pty` has no
+  android-arm64 build. Local **dictation** works after `ocphone-sherpa` builds
+  the sherpa-onnx addon; re-run it after any OpenChamber upgrade or reinstall
+  that replaces `node_modules` (see [docs/SHERPA.md](docs/SHERPA.md)).
 - **Don't swipe Termux out of Recents.** That kills the wakelock and both
   servers until the next boot.
 - On aggressive OEM skins, also add Termux to "never sleeping apps".

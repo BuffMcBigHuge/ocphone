@@ -307,6 +307,45 @@ status` / `ocphone-doctor` name the drift instead of a bare "down".
 
 ---
 
+## 11. Dictation fails — `Failed to load sherpa-onnx-node for android-arm64`
+
+**Symptom** — voice input in OpenChamber fails with:
+
+```
+Failed to load sherpa-onnx-node for android-arm64. Node v26.14.0 (ABI 147). Load attempts:
+- sherpa-onnx-node: Could not find sherpa-onnx-node. Tried ... ./sherpa-onnx.node
+- sherpa-onnx-android-arm64: platform package not installed
+```
+
+**Cause** — `sherpa-onnx-node` ships prebuilt addons for darwin/linux/win only;
+there is no `sherpa-onnx-android-arm64` package on npm, and the linux-arm64 build
+is glibc-linked (Android is bionic). Installing/upgrading OpenChamber replaces
+`node_modules` and removes any addon that was dropped in by hand. If the version
+of `sherpa-onnx-node` changed, the C++ wrapper API may have changed too, so an
+older hand-built addon must not be reused.
+
+**Fix** — build and install the matching addon:
+
+```sh
+ocphone-sherpa
+```
+
+It detects the installed `sherpa-onnx-node` version, downloads the matching
+upstream Termux shared libs + source, compiles the N-API wrapper with clang,
+copies the addon and `.so` files into `@openchamber/web`, and patches `addon.js`
+to preload the shared libraries (Android ignores `DT_RUNPATH`). Compiled
+artifacts are cached per version under `~/.cache/ocphone/sherpa/`.
+
+**Restart** — the running OpenChamber server keeps stale load-failure state;
+restart it after installing. If an agent session is active, restart only the
+OpenChamber server — `ocphone restart` would also kill OpenCode and the agent
+hosting the conversation.
+
+Full detail, manual rebuild command, and the transcription smoke test:
+[docs/SHERPA.md](docs/SHERPA.md).
+
+---
+
 You do not need to be at the phone. With one adb connection:
 
 ```sh
@@ -336,9 +375,11 @@ aarch64), not these exact numbers.
 
 | Component | Version at time of writing |
 |---|---|
-| opencode ([bd-loser/opencode-bionic](https://github.com/bd-loser/opencode-bionic)) | 2.4.5 |
-| @openchamber/web | 2.9.0 |
-| node (Termux) | 24.x / 25.x |
+| opencode ([bd-loser/opencode-bionic](https://github.com/bd-loser/opencode-bionic)) | 2.6.4 |
+| @openchamber/web | 2.10.2 |
+| sherpa-onnx-node (optional `ocphone-sherpa` addon) | 2.0.4 |
+| node (Termux) | 26.x (needs >= 24.14) |
+| clang (Termux) | 21.x — only when `ocphone-sherpa` compiles the addon |
 | Termux (F-Droid) | 0.118.3 bootstrap, upgraded via apt |
 | Termux:Boot | 0.8.1 (F-Droid — must share the app's signing key) |
 | Shizuku | 13.x, `rish` taken from the installed APK |

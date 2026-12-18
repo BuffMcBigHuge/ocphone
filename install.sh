@@ -31,6 +31,7 @@ fetch bin/ocphone       ocphone
 fetch bin/doctor        ocphone-doctor
 fetch bin/repair-termux ocphone-repair
 fetch bin/rish-setup    ocphone-rish
+fetch bin/sherpa-setup  ocphone-sherpa
 
 echo
 echo "  next:  ocphone install"

@@ -1,0 +1,181 @@
+#!/data/data/com.termux/files/usr/bin/bash
+# ocphone-sherpa — build the Android sherpa-onnx addon for OpenChamber dictation.
+#
+# OpenChamber's local dictation needs sherpa-onnx-node, which ships prebuilt
+# addons for darwin/linux/win only. Android is bionic, so neither npm nor the
+# linux-arm64 build works. This compiles the thin N-API wrapper from the
+# matching sherpa-onnx tag on top of upstream's android-aarch64-termux-shared
+# libs, installs it into @openchamber/web/node_modules/sherpa-onnx-node, and
+# patches addon.js to dlopen-preload the sibling .so files (Android ignores
+# DT_RUNPATH).
+#
+# Re-run after every OpenChamber upgrade or npm reinstall: those replace
+# node_modules. Artifacts are cached per sherpa-onnx-node version under
+# ~/.cache/ocphone/sherpa/ so a reinstall is a copy, not another compile.
+set -uo pipefail
+
+PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+NODE_ADDON_API="${SHERPA_NODE_ADDON_API:-8.9.0}"
+NAPI_VERSION=9
+
+ok()   { printf '\033[32m  ok\033[0m %s\n' "$*"; }
+info() { printf '\033[36m  ..\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m  !!\033[0m %s\n' "$*"; }
+die()  { printf '\033[31merror\033[0m %s\n' "$*" >&2; exit 1; }
+
+[ -n "${HOME:-}" ] && [ -d "$PREFIX" ] || die "run inside Termux"
+[ "$(uname -m 2>/dev/null)" = aarch64 ] || die "only aarch64 / arm64 is supported"
+command -v node >/dev/null 2>&1 || die "node missing — run: ocphone install"
+command -v npm  >/dev/null 2>&1 || die "npm missing — run: ocphone install"
+command -v curl >/dev/null 2>&1 || die "curl missing — run ocphone-repair"
+
+GLOBAL_ROOT="$(npm root -g 2>/dev/null)"
+[ -n "$GLOBAL_ROOT" ] || die "could not locate npm's global root"
+WEB="$GLOBAL_ROOT/@openchamber/web"
+[ -f "$WEB/package.json" ] || die "@openchamber/web not found — run: ocphone install"
+
+SN="$(node -e "const p=require('path');try{console.log(p.dirname(require.resolve('sherpa-onnx-node/package.json',{paths:[process.argv[1]]})))}catch(e){}" "$WEB" 2>/dev/null)"
+if [ -z "$SN" ]; then
+  SN="$WEB/node_modules/sherpa-onnx-node"
+fi
+[ -f "$SN/package.json" ] || die "sherpa-onnx-node not found under $WEB — is @openchamber/web installed?"
+SHERPA_VERSION="$(node -p "require(process.argv[1]).version" "$SN/package.json" 2>/dev/null)"
+case "${SHERPA_VERSION:-}" in
+  ''|*[!0-9.]*) die "unexpected sherpa-onnx-node version: ${SHERPA_VERSION:-missing}" ;;
+esac
+
+CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/ocphone/sherpa/v$SHERPA_VERSION"
+MARKER="$SN/.ocphone-sherpa-version"
+
+patch_addon() {
+  info "patching addon.js to preload the .so files"
+  SHERPA_DIR="$SN" node <<'NODE' || return 1
+const { readFileSync, writeFileSync } = require('fs');
+const { join } = require('path');
+const dir = process.env.SHERPA_DIR;
+const file = join(dir, 'addon.js');
+const anchor = "const addonStaticImport = require('./addon-static-import');";
+const marker = 'ocphone: preload sherpa-onnx shared libraries';
+const source = readFileSync(file, 'utf8');
+if (source.includes(marker)) {
+  console.log('  ok addon.js preload: already applied');
+  process.exit(0);
+}
+const hits = source.split(anchor).length - 1;
+if (hits !== 1) {
+  console.error(`  error: anchor found ${hits} times (expected 1) — upstream addon.js changed`);
+  process.exit(1);
+}
+const patch = `${anchor}
+
+// --- ${marker} -------------------------
+// Android's linker ignores DT_RPATH/DT_RUNPATH, so the addon cannot find its
+// sibling .so files on its own. Map them into the global symbol scope first.
+if (process.platform === 'android') {
+  const { join } = require('path');
+  for (const lib of ['libonnxruntime.so', 'libsherpa-onnx-c-api.so']) {
+    try {
+      process.dlopen({ exports: {} }, join(__dirname, lib));
+    } catch (error) {
+      // "Module did not self-register" is expected and harmless here.
+    }
+  }
+}
+// ---------------------------------------------------------------------------`;
+writeFileSync(file, source.replace(anchor, patch));
+console.log('  ok addon.js preload: patched');
+NODE
+}
+
+addon_loads() {
+  node -e "require(process.argv[1])" "$SN" >/dev/null 2>&1
+}
+
+copy_artifacts() {
+  local src="$1"
+  install -m 700 "$src/sherpa-onnx.node"        "$SN/sherpa-onnx.node"        || return 1
+  install -m 600 "$src/libonnxruntime.so"       "$SN/libonnxruntime.so"       || return 1
+  install -m 700 "$src/libsherpa-onnx-c-api.so" "$SN/libsherpa-onnx-c-api.so" || return 1
+  if [ -f "$src/libsherpa-onnx-cxx-api.so" ]; then
+    install -m 700 "$src/libsherpa-onnx-cxx-api.so" "$SN/libsherpa-onnx-cxx-api.so" || return 1
+  fi
+}
+
+install_from() {
+  local src="$1"
+  copy_artifacts "$src" || die "could not copy addon files into $SN"
+  patch_addon || die "could not patch $SN/addon.js"
+  addon_loads || die "addon installed but failed to load — check $SN"
+  printf '%s\n' "$SHERPA_VERSION" > "$MARKER" 2>/dev/null || true
+}
+
+if [ -f "$MARKER" ] && [ "$(cat "$MARKER" 2>/dev/null)" = "$SHERPA_VERSION" ] && addon_loads; then
+  ok "sherpa-onnx $SHERPA_VERSION addon already installed"
+  exit 0
+fi
+
+if [ -f "$CACHE/sherpa-onnx.node" ] && [ -f "$CACHE/libonnxruntime.so" ] && [ -f "$CACHE/libsherpa-onnx-c-api.so" ]; then
+  info "installing cached sherpa-onnx $SHERPA_VERSION addon"
+  copy_artifacts "$CACHE" || die "could not copy cached addon into $SN"
+  patch_addon || die "could not patch $SN/addon.js"
+  if addon_loads; then
+    printf '%s\n' "$SHERPA_VERSION" > "$MARKER" 2>/dev/null || true
+    ok "sherpa-onnx $SHERPA_VERSION addon installed from cache"
+    info "restart the OpenChamber server to pick it up"
+    exit 0
+  fi
+  warn "cached addon failed to load — rebuilding from source"
+fi
+
+if ! command -v c++ >/dev/null 2>&1; then
+  info "c++ not found — installing clang (needed for the N-API wrapper)"
+  pkg install -y clang >/dev/null 2>&1 || die "could not install clang — run: pkg install -y clang"
+fi
+[ -f "$PREFIX/include/node/node_api.h" ] || die "node headers missing at $PREFIX/include/node — run: pkg install -y nodejs"
+command -v tar >/dev/null 2>&1 || die "tar missing"
+
+WORK="$(mktemp -d "${TMPDIR:-$PREFIX/tmp}/ocphone-sherpa.XXXXXX")" || die "mktemp failed"
+trap 'rm -rf "$WORK"' EXIT
+mkdir -p "$WORK/libs" "$WORK/src" "$WORK/napi"
+
+info "downloading sherpa-onnx v$SHERPA_VERSION Termux shared libraries"
+curl -fsSL --connect-timeout 15 --max-time 300 -o "$WORK/termux-shared.tar.bz2" \
+  "https://github.com/k2-fsa/sherpa-onnx/releases/download/v$SHERPA_VERSION/sherpa-onnx-v$SHERPA_VERSION-android-aarch64-termux-shared.tar.bz2" \
+  || die "download failed (does upstream publish v$SHERPA_VERSION Termux libs?)"
+tar -xjf "$WORK/termux-shared.tar.bz2" -C "$WORK/libs" --strip-components=1 || die "could not extract Termux libs"
+
+info "downloading sherpa-onnx v$SHERPA_VERSION source"
+curl -fsSL --connect-timeout 15 --max-time 300 -o "$WORK/src.tar.gz" \
+  "https://github.com/k2-fsa/sherpa-onnx/archive/refs/tags/v$SHERPA_VERSION.tar.gz" \
+  || die "source download failed"
+tar -xzf "$WORK/src.tar.gz" -C "$WORK/src" --strip-components=1 || die "could not extract source"
+
+info "downloading node-addon-api $NODE_ADDON_API headers"
+curl -fsSL --connect-timeout 15 --max-time 120 -o "$WORK/node-addon-api.tgz" \
+  "https://registry.npmjs.org/node-addon-api/-/node-addon-api-$NODE_ADDON_API.tgz" \
+  || die "node-addon-api download failed"
+tar -xzf "$WORK/node-addon-api.tgz" -C "$WORK/napi" --strip-components=1 || die "could not extract node-addon-api"
+
+info "compiling N-API wrapper (clang, ~45s on a phone)"
+if ! ( cd "$WORK" && c++ -std=c++17 -shared -fPIC -pthread -O2 -fvisibility=hidden \
+    -DNAPI_VERSION="$NAPI_VERSION" -DNODE_GYP_MODULE_NAME=sherpa_onnx \
+    -I"$PREFIX/include/node" -Inapi -Ilibs/include \
+    src/scripts/node-addon-api/src/*.cc \
+    -Llibs/lib -lsherpa-onnx-c-api -lonnxruntime \
+    -o sherpa-onnx.node ); then
+  die "compile failed"
+fi
+[ -f "$WORK/sherpa-onnx.node" ] || die "compile produced no sherpa-onnx.node"
+
+mkdir -p "$CACHE" || die "could not create cache dir $CACHE"
+cp "$WORK/sherpa-onnx.node" "$CACHE/sherpa-onnx.node" || die "could not cache addon"
+cp "$WORK/libs/lib/libonnxruntime.so" "$CACHE/libonnxruntime.so" || die "could not cache onnxruntime"
+cp "$WORK/libs/lib/libsherpa-onnx-c-api.so" "$CACHE/libsherpa-onnx-c-api.so" || die "could not cache c-api"
+if [ -f "$WORK/libs/lib/libsherpa-onnx-cxx-api.so" ]; then
+  cp "$WORK/libs/lib/libsherpa-onnx-cxx-api.so" "$CACHE/libsherpa-onnx-cxx-api.so" || true
+fi
+ok "cached build under $CACHE"
+
+install_from "$CACHE"
+ok "sherpa-onnx $SHERPA_VERSION addon installed"
+info "restart the OpenChamber server to pick it up"
